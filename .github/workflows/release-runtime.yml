@@ -10,6 +10,11 @@ name: Release dsh runtime
 # "latest" download both skip them), so this channel can never be mistaken for
 # a client update. Client update checks read the separate client-latest
 # channel that release.yml maintains.
+#
+# With `channel: false` it only builds: the zips, SHA256SUMS and runtime.json
+# are kept as this run's `dsh-runtime` artifact and runtime-latest, the CNB
+# mirror and dsh.version stay as they are. That is how another client (Qiao's
+# publish-runtime.sh) gets a version dsh-go's own users should not receive yet.
 
 on:
   workflow_call:
@@ -17,6 +22,10 @@ on:
       version:
         required: false
         type: string
+      channel:
+        required: false
+        type: boolean
+        default: true
     secrets:
       CNB_TOKEN:
         required: false
@@ -26,6 +35,11 @@ on:
         description: "@deepseek-ai/dsh version (empty = dsh.version)"
         required: false
         type: string
+      channel:
+        description: "Publish to runtime-latest (off = build only, keep the zips as the run's artifact)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -108,7 +122,18 @@ jobs:
               "$DSH_VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > runtime.json
           fi
           cat runtime.json
+      - name: Keep the build
+        if: ${{ inputs.channel == false }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-runtime
+          path: |
+            dist/dsh-runtime-*.zip
+            dist/SHA256SUMS
+            dist/runtime.json
+          if-no-files-found: error
       - name: Publish runtime channel
+        if: ${{ inputs.channel != false }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -125,6 +150,7 @@ jobs:
           gh release upload "$tag" dist/dsh-runtime-*.zip dist/SHA256SUMS --clobber
           gh release upload "$tag" dist/runtime.json --clobber
       - name: Sync runtime channel to CNB
+        if: ${{ inputs.channel != false }}
         env:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           CNB_REPO: nobu121/dsh-go
@@ -134,6 +160,7 @@ jobs:
           export CNB_NOTES="Rolling dsh runtime channel. Current: ${DSH_VERSION}."
           bash scripts/sync-release-to-cnb.sh runtime-latest dist
       - name: Commit dsh.version
+        if: ${{ inputs.channel != false }}
         run: |
           printf '%s\n' "$DSH_VERSION" > dsh.version
           git add dsh.version
