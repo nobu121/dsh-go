@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             artifact: darwin-arm64
           # Built natively so the smoke test runs the x64 Node.
           - os: macos-15-intel

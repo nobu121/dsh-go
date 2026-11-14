@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             artifact: darwin-arm64
             path: bin/dsh-go-darwin-arm64.dmg
           # Intel Mac. macos-15-intel is GitHub's last x86_64 macOS image.
