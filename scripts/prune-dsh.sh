@@ -28,6 +28,14 @@ keep="${keep_os}-${keep_arch}"
 before="$(du -sk "$DEST" | awk '{print $1}')"
 
 NM="$DEST/node_modules"
+# Never pruned: anything under a package's assets/ or skills/ directory, and
+# every SKILL.md. Those are read at run time, not docs: dsh packages carry
+# their skills as assets/<name>/SKILL.md (dsh-skill-office) or
+# skills/<name>/SKILL.md (dsh-agent-preset's dsh-doc). Deleting every *.md
+# (and then the emptied directories) shipped the 0.2.2-rc.3 zips without any
+# of them; skill-office then dropped office-docx/pptx/xlsx with a warning
+# nobody saw. Same rule as Qiao's scripts/prune-dsh.sh (which keeps SKILL.md).
+KEEP=(! -path '*/assets/*' ! -path '*/skills/*' ! -name 'SKILL.md')
 if [[ -d "$NM" ]]; then
   find "$NM" \( \
     -name '*.map' -o \
@@ -36,7 +44,7 @@ if [[ -d "$NM" ]]; then
     -name '*.pdb' -o \
     -name 'CHANGELOG*' -o \
     -name 'README*' \
-  \) -type f -delete
+  \) -type f "${KEEP[@]}" -delete
 
   if [[ "$keep_os" != "win32" ]]; then
     find "$NM" \( -name '*.exe' -o -name '*.dll' \) -type f -delete
@@ -47,6 +55,8 @@ if [[ -d "$NM" ]]; then
 import os, sys
 root = sys.argv[1]
 for dp, dns, fns in os.walk(root):
+    if {"assets", "skills"} & set(os.path.relpath(dp, root).split(os.sep)):
+        continue
     for fn in fns:
         path = os.path.join(dp, fn)
         lower = fn.lower()
@@ -71,10 +81,11 @@ PY
 
   # Published packages often ship test trees, yarn metadata, and examples.
   # None of these are imported by the web profile at runtime.
+  # A skill's own examples/ or fixtures/ under assets/ or skills/ stay.
   find "$NM" \( \
     -name test -o -name tests -o -name __tests__ -o -name spec -o \
     -name fixtures -o -name examples -o -name .yarn -o -name .github \
-  \) -type d -prune -exec rm -rf {} +
+  \) -type d ! -path '*/assets/*' ! -path '*/skills/*' -prune -exec rm -rf {} +
 
   # Native addon sources are unused once that package already has a .node.
   python3 - "$NM" <<'PY'
@@ -101,7 +112,7 @@ for dp, dns, fns in os.walk(root):
 for pkg in pkgs:
     for dp, dns, fns in os.walk(pkg):
         rel = os.path.relpath(dp, pkg)
-        if rel != "." and "node_modules" in rel.split(os.sep):
+        if rel != "." and {"node_modules", "assets", "skills"} & set(rel.split(os.sep)):
             continue
         for fn in fns:
             if fn.lower().endswith(src_ext):
@@ -146,7 +157,11 @@ for name in os.listdir(root):
         shutil.rmtree(path, ignore_errors=True)
 PY
 
-  find "$NM" -type d -empty -delete
+  # Emptied directories go, but never an assets/ or skills/ directory or
+  # anything in one: an empty one there means something above deleted what
+  # dsh reads, and package-runtime.sh should see it rather than lose it.
+  find "$NM" -type d -empty \
+    ! -name assets ! -name skills ! -path '*/assets/*' ! -path '*/skills/*' -delete
 fi
 
 after="$(du -sk "$DEST" | awk '{print $1}')"

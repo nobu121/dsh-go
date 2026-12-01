@@ -29,6 +29,49 @@ if [[ ! -f "$DEST/node_modules/@deepseek-ai/dsh/lib/bin.js" ]]; then
   exit 1
 fi
 
+# Files dsh reads at run time that a prune step must not drop: the 0.2.2-rc.3
+# zips went out without any *.md, so skill-office lost its Office skills and
+# the agent preset its dsh-doc skill, and nothing failed. Checked per package
+# present in this runtime (the Windows sandbox package exists only on Windows),
+# plus every package whose package.json `files` lists its assets directory
+# must still have a file under assets/. Qiao's publish-runtime.sh checks the
+# zips the same way before publishing them.
+python3 - "$DEST/node_modules" <<'PY'
+import json, os, re, sys
+nm = sys.argv[1]
+required = {
+    "@deepseek-ai/dsh-skill-office": ["assets/office/SKILL.md", "assets/office-docx/SKILL.md",
+                                      "assets/office-pptx/SKILL.md", "assets/office-xlsx/SKILL.md"],
+    "@deepseek-ai/dsh-agent-preset": ["skills/dsh-doc/SKILL.md"],
+    "@deepseek-ai/dsh-sandbox-windows-acl": ["assets/diagnose-windows-sandbox-acl/SKILL.md"],
+}
+problems = []
+for pkg, files in required.items():
+    base = os.path.join(nm, *pkg.split("/"))
+    if not os.path.isfile(os.path.join(base, "package.json")):
+        continue
+    problems += [f"missing {pkg}/{rel}" for rel in files if not os.path.isfile(os.path.join(base, *rel.split("/")))]
+assets_entry = re.compile(r"^(?:\./)?assets(?:/\**)?/?$")
+for dp, dns, fns in os.walk(nm):
+    if "package.json" not in fns:
+        continue
+    try:
+        with open(os.path.join(dp, "package.json"), encoding="utf-8") as f:
+            listed = json.load(f).get("files")
+    except (OSError, ValueError, AttributeError):
+        continue
+    if not isinstance(listed, list) or not any(isinstance(x, str) and assets_entry.match(x) for x in listed):
+        continue
+    assets = os.path.join(dp, "assets")
+    if not any(fns2 for _, _, fns2 in os.walk(assets)):
+        problems.append(f"{os.path.relpath(dp, nm)}: package.json ships assets/, the runtime has none")
+for problem in problems:
+    print(problem, file=sys.stderr)
+if problems:
+    print("runtime files are missing (see above): check scripts/prune-dsh.sh", file=sys.stderr)
+    sys.exit(1)
+PY
+
 mkdir -p "$BIN_DIR"
 asset="dsh-runtime-${goos}-${goarch}.zip"
 out="$BIN_DIR/$asset"
