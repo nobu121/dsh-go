@@ -13,7 +13,26 @@ if [[ -z "$PIN" ]]; then
   exit 1
 fi
 
-NODE_VERSION="${NODE_VERSION:-24.18.0}"
+# dsh 0.3.0 needs node ^24.22.3. 24.24.0 is the 2026-12-07 security release;
+# the SHA-256 of each archive below is from that release's SHASUMS256.txt,
+# whose signature (Antoine du Hamel, 5BE8A3F6C8A5C01D106C0AD820B1A390B168D356,
+# one of the releasers in nodejs/node's README) was checked on 2026-12-14.
+# Another NODE_VERSION needs NODE_SHA256 set to its archive's SHA-256.
+NODE_VERSION="${NODE_VERSION:-24.24.0}"
+node_pinned_sha256() {
+  [[ "$NODE_VERSION" == "24.24.0" ]] || return 0
+  case "$1" in
+    node-v24.24.0-darwin-arm64.tar.gz) echo a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14 ;;
+    node-v24.24.0-darwin-x64.tar.gz) echo 584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272 ;;
+    node-v24.24.0-linux-arm64.tar.gz) echo b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8 ;;
+    node-v24.24.0-linux-x64.tar.gz) echo dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937 ;;
+    node-v24.24.0-win-arm64.zip) echo e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f ;;
+    node-v24.24.0-win-x64.zip) echo 97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc ;;
+  esac
+}
+sha256_of() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
 DEST="${DSH_VENDOR_DIR:-$ROOT/vendor/dsh}"
 TMP="$(mktemp -d)"
 cleanup() { rm -rf "$TMP"; }
@@ -42,9 +61,20 @@ else
 fi
 
 echo "syncing @deepseek-ai/dsh@${PIN} + node ${NODE_VERSION} (${node_os}-${node_arch})"
+want="${NODE_SHA256:-$(node_pinned_sha256 "$node_archive")}"
+if [[ -z "$want" ]]; then
+  echo "no SHA-256 for $node_archive: set NODE_SHA256 (from the release's signed SHASUMS256.txt)" >&2
+  exit 1
+fi
+# Download and check before touching DEST, so a failed download keeps the old runtime.
+curl -fsSL "$node_url" -o "$TMP/$node_archive"
+got="$(sha256_of "$TMP/$node_archive")"
+if [[ "$got" != "$want" ]]; then
+  echo "$node_archive: SHA-256 $got, expected $want" >&2
+  exit 1
+fi
 rm -rf "$DEST"
 mkdir -p "$DEST"
-curl -fsSL "$node_url" -o "$TMP/$node_archive"
 
 if [[ "$node_os" == "win" ]]; then
   extracted="$TMP/node-v${NODE_VERSION}-${node_os}-${node_arch}"
