@@ -35,11 +35,16 @@ NM="$DEST/node_modules"
 # (and then the emptied directories) shipped the 0.2.2-rc.3 zips without any
 # of them; skill-office then dropped office-docx/pptx/xlsx with a warning
 # nobody saw. Same rule as Qiao's scripts/prune-dsh.sh (which keeps SKILL.md).
+# Markdown elsewhere in dsh's own packages is read at run time too: skill
+# references (references/*.md) and each plugin's detail page (docs/DETAIL*.md,
+# which dsh 0.3's Plugins page keeps reloading when it is missing; Qiao's
+# publish-runtime.sh refuses a zip without the connectors one). So in
+# @deepseek-ai packages only README* and CHANGELOG* go, as in Qiao's copy.
 KEEP=(! -path '*/assets/*' ! -path '*/skills/*' ! -name 'SKILL.md')
 if [[ -d "$NM" ]]; then
   find "$NM" \( \
     -name '*.map' -o \
-    -name '*.md' -o \
+    \( -name '*.md' ! -path '*/node_modules/@deepseek-ai/*' \) -o \
     -name '*.markdown' -o \
     -name '*.pdb' -o \
     -name 'CHANGELOG*' -o \
