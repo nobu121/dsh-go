@@ -40,16 +40,22 @@ python3 - "$DEST/node_modules" <<'PY'
 import json, os, re, sys
 nm = sys.argv[1]
 required = {
-    "@deepseek-ai/dsh-skill-office": ["assets/office/SKILL.md", "assets/office-docx/SKILL.md",
-                                      "assets/office-pptx/SKILL.md", "assets/office-xlsx/SKILL.md"],
+    "@deepseek-ai/dsh-skill-office": ["assets/office/SKILL.md"],
     "@deepseek-ai/dsh-agent-preset": ["skills/dsh-doc/SKILL.md"],
     "@deepseek-ai/dsh-sandbox-windows-acl": ["assets/diagnose-windows-sandbox-acl/SKILL.md"],
 }
+# Before 0.3 skill-office also shipped one skill per format; 0.3 has the one office skill.
+OFFICE_FORMATS = ["assets/office-docx/SKILL.md", "assets/office-pptx/SKILL.md", "assets/office-xlsx/SKILL.md"]
 problems = []
 for pkg, files in required.items():
     base = os.path.join(nm, *pkg.split("/"))
     if not os.path.isfile(os.path.join(base, "package.json")):
         continue
+    if pkg == "@deepseek-ai/dsh-skill-office":
+        with open(os.path.join(base, "package.json"), encoding="utf-8") as f:
+            version = str(json.load(f).get("version", ""))
+        if re.match(r"^0\.[0-2]\.", version):
+            files = files + OFFICE_FORMATS
     problems += [f"missing {pkg}/{rel}" for rel in files if not os.path.isfile(os.path.join(base, *rel.split("/")))]
 assets_entry = re.compile(r"^(?:\./)?assets(?:/\**)?/?$")
 for dp, dns, fns in os.walk(nm):

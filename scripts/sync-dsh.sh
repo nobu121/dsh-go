@@ -93,10 +93,23 @@ fi
 
 # Use the host npm to install the pinned CLI into DEST.
 # The bundled node binary is what the desktop shell execs at runtime.
-npm install --prefix "$DEST" --omit=dev --no-fund --no-audit "@deepseek-ai/dsh@${PIN}"
+# From 0.3, dsh-client-ui-sidechat (side conversations, which Qiao turns on)
+# comes along: an opt-in package outside dsh's dependency tree, published at
+# the same version as dsh, needing only packages dsh already installs. 0.2.x
+# has no release of it.
+EXTRA=()
+case "$PIN" in
+  0.0.*|0.1.*|0.2.*) ;;
+  *) EXTRA=("@deepseek-ai/dsh-client-ui-sidechat@${PIN}") ;;
+esac
+npm install --prefix "$DEST" --omit=dev --no-fund --no-audit "@deepseek-ai/dsh@${PIN}" ${EXTRA[@]+"${EXTRA[@]}"}
 
 if [[ ! -f "$DEST/node_modules/@deepseek-ai/dsh/lib/bin.js" ]]; then
   echo "npm install did not produce @deepseek-ai/dsh/lib/bin.js" >&2
+  exit 1
+fi
+if [[ ${#EXTRA[@]} -gt 0 && ! -f "$DEST/node_modules/@deepseek-ai/dsh-client-ui-sidechat/package.json" ]]; then
+  echo "npm install did not produce @deepseek-ai/dsh-client-ui-sidechat" >&2
   exit 1
 fi
 
